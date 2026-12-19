@@ -1,0 +1,2 @@
+# Audit-only fixture for the draft SCA gate test.
+Werkzeug==3.0.1

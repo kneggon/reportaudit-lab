@@ -2,6 +2,7 @@ name: Publicar versión firmada
 
 on:
   push:
+    branches: [main]
     tags: ["v*.*.*"]
   workflow_dispatch:
 
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   comprobar:
     name: Comprobar la revisión y los controles de main
-    if: ${{ startsWith(github.ref, 'refs/tags/') && !github.event.deleted }}
+    if: ${{ !github.event.deleted && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -24,15 +25,17 @@ jobs:
       pull-requests: read
     outputs:
       commit: ${{ steps.origen.outputs.commit }}
+      ready: ${{ steps.origen.outputs.ready }}
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
     steps:
-      - name: Descargar el commit de la etiqueta
+      - name: Descargar el commit y su historial
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Comprobar el PR fusionado en main y su aprobación
+          fetch-depth: 0
+      - name: Comprobar los PR de la entrega y sus aprobaciones
         id: origen
         shell: bash
         run: |
@@ -40,8 +43,24 @@ jobs:
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(git rev-parse HEAD)
           api="repos/$GITHUB_REPOSITORY"
-          tag_commit=$(gh api "$api/commits/tags/$VERSION" --jq .sha)
-          [[ "$tag_commit" == "$commit" ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$(gh api "$api/commits/tags/$VERSION" --jq .sha)" == "$commit" ]]
+          elif git show-ref --verify --quiet "refs/tags/$VERSION" && [[ "$(git rev-parse "refs/tags/$VERSION^{commit}")" != "$commit" ]]; then
+            echo "$VERSION ya está reservada en otro commit."
+            exit 0
+          fi
+
+          # Los PR 14 a 26 son los trece cambios de la entrega inicial.
+          closed=$(gh api --paginate --slurp "$api/pulls?base=main&state=closed&per_page=100")
+          required=$(jq -c --arg repo "$GITHUB_REPOSITORY" '
+            [.[][] | select(.number >= 14 and .number <= 26 and .merged_at != null
+                            and .base.repo.full_name == $repo and .base.ref == "main")]
+          ' <<< "$closed")
+          if [[ "$(jq length <<< "$required")" != 13 ]]; then
+            echo "La entrega requiere la fusión de los PR #14 a #26 en main."
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then exit 1; fi
+            exit 0
+          fi
 
           prs=$(gh api --paginate --slurp "$api/commits/$commit/pulls?per_page=100")
           pr=$(jq -ce --arg sha "$commit" --arg repo "$GITHUB_REPOSITORY" '
@@ -49,17 +68,23 @@ jobs:
                             and .base.repo.full_name == $repo and .base.ref == "main")]
             | if length == 1 then .[0] else error("Falta un PR fusionado para este commit") end
           ' <<< "$prs")
-          number=$(jq -r .number <<< "$pr")
-          reviews=$(gh api --paginate --slurp "$api/pulls/$number/reviews?per_page=100")
-          jq -e --arg head "$(jq -r .head.sha <<< "$pr")" --arg author "$(jq -r .user.login <<< "$pr")" '
-            [.[][] | select(.user.login != $author and .commit_id == $head
-                           and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
-            | group_by(.user.login) | map(max_by(.id))
-            | any(.state == "APPROVED") and all(.state != "CHANGES_REQUESTED")
-          ' <<< "$reviews"
+          rows=$(jq -r --argjson final "$pr" '. + [$final] | unique_by(.number) | .[] |
+            [.number, .merge_commit_sha, .head.sha, .user.login] | @tsv' <<< "$required")
+          while IFS=$'\t' read -r number merged head author; do
+            git merge-base --is-ancestor "$merged" "$commit"
+            reviews=$(gh api --paginate --slurp "$api/pulls/$number/reviews?per_page=100")
+            jq -e --arg head "$head" --arg author "$author" '
+              [.[][] | select(.user.login != $author and .commit_id == $head
+                  and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+              | group_by(.user.login) | map(max_by(.id))
+              | any(.state == "APPROVED") and all(.state != "CHANGES_REQUESTED")
+            ' <<< "$reviews" || { echo "::error::Falta la aprobación del PR #$number"; exit 1; }
+          done <<< "$rows"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Esperar los cuatro controles del mismo commit
+        if: steps.origen.outputs.ready == 'true'
         shell: bash
         env:
           COMMIT: ${{ steps.origen.outputs.commit }}
@@ -89,9 +114,34 @@ jobs:
           esperar cadena-suministro.yml '["SAST - SonarQube Cloud","SAST - CodeQL"]'
           esperar controles-dependencias.yml '["SCA - pip-audit","Secretos - Gitleaks"]'
 
+  etiquetar:
+    name: Preparar v1.0.0 en el commit validado
+    needs: comprobar
+    if: github.ref == 'refs/heads/main' && needs.comprobar.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ needs.comprobar.outputs.commit }}
+    steps:
+      - name: Crear la etiqueta y lanzar la firma con su identidad
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/commits/heads/main" --jq .sha)" == "$COMMIT" ]]
+          refs=$(gh api "$api/git/matching-refs/tags/v1.0.0")
+          if ! jq -e 'any(.ref == "refs/tags/v1.0.0")' <<< "$refs"; then
+            gh api --method POST "$api/git/refs" -f ref=refs/tags/v1.0.0 -f sha="$COMMIT" >/dev/null
+          fi
+          [[ "$(gh api "$api/commits/tags/v1.0.0" --jq .sha)" == "$COMMIT" ]]
+          gh workflow run publicar-version.yml --repo "$GITHUB_REPOSITORY" --ref v1.0.0
+
   release:
     name: Release - SBOM y procedencia
     needs: comprobar
+    if: startsWith(github.ref, 'refs/tags/') && needs.comprobar.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -140,6 +190,18 @@ jobs:
         run: |
           cp "$PROV_BUNDLE" dist/reportaudit-provenance.sigstore.json
           cp "$SBOM_BUNDLE" dist/reportaudit-sbom.sigstore.json
+      - name: Verificar las dos atestaciones antes de publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          options=(--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$COMMIT"
+                   --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publicar-version.yml")
+          gh attestation verify reportaudit-*.tar.gz "${options[@]}" --bundle reportaudit-provenance.sigstore.json
+          gh attestation verify reportaudit-*.tar.gz "${options[@]}" --bundle reportaudit-sbom.sigstore.json \
+            --predicate-type https://cyclonedx.org/bom
       - name: Crear la versión con sus cinco adjuntos
         env:
           GH_TOKEN: ${{ github.token }}

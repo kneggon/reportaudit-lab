@@ -1,0 +1,161 @@
+name: Publicar versión firmada
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  comprobar:
+    name: Comprobar la revisión y los controles de main
+    if: ${{ startsWith(github.ref, 'refs/tags/') && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.origen.outputs.commit }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Descargar el commit de la etiqueta
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Comprobar el PR fusionado en main y su aprobación
+        id: origen
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(git rev-parse HEAD)
+          api="repos/$GITHUB_REPOSITORY"
+          tag_commit=$(gh api "$api/commits/tags/$VERSION" --jq .sha)
+          [[ "$tag_commit" == "$commit" ]]
+
+          prs=$(gh api --paginate --slurp "$api/commits/$commit/pulls?per_page=100")
+          pr=$(jq -ce --arg sha "$commit" --arg repo "$GITHUB_REPOSITORY" '
+            [.[][] | select(.merged_at != null and .merge_commit_sha == $sha
+                            and .base.repo.full_name == $repo and .base.ref == "main")]
+            | if length == 1 then .[0] else error("Falta un PR fusionado para este commit") end
+          ' <<< "$prs")
+          number=$(jq -r .number <<< "$pr")
+          reviews=$(gh api --paginate --slurp "$api/pulls/$number/reviews?per_page=100")
+          jq -e --arg head "$(jq -r .head.sha <<< "$pr")" --arg author "$(jq -r .user.login <<< "$pr")" '
+            [.[][] | select(.user.login != $author and .commit_id == $head
+                           and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+            | group_by(.user.login) | map(max_by(.id))
+            | any(.state == "APPROVED") and all(.state != "CHANGES_REQUESTED")
+          ' <<< "$reviews"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Esperar los cuatro controles del mismo commit
+        shell: bash
+        env:
+          COMMIT: ${{ steps.origen.outputs.commit }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          esperar() {
+            local workflow=$1 required=$2 runs run jobs status
+            while true; do
+              runs=$(gh api "$api/workflows/$workflow/runs?event=push&branch=main&head_sha=$COMMIT&per_page=1")
+              run=$(jq -c '.workflow_runs[0]' <<< "$runs")
+              status=$(jq -r '.status // "queued"' <<< "$run")
+              if [[ "$status" == "completed" ]]; then break; fi
+              echo "Esperando $workflow ($status)"
+              sleep 20
+            done
+            jq -e --arg sha "$COMMIT" --arg repo "$GITHUB_REPOSITORY" '
+              .conclusion == "success" and .head_sha == $sha and .head_branch == "main"
+              and .event == "push" and .head_repository.full_name == $repo
+            ' <<< "$run"
+            jobs=$(gh api --paginate --slurp "$api/runs/$(jq -r .id <<< "$run")/jobs?filter=latest&per_page=100")
+            jq -e --argjson required "$required" '
+              [.[].jobs[] | select(.status == "completed" and .conclusion == "success") | .name] as $green
+              | ($required - $green | length) == 0
+            ' <<< "$jobs"
+          }
+          esperar cadena-suministro.yml '["SAST - SonarQube Cloud","SAST - CodeQL"]'
+          esperar controles-dependencias.yml '["SCA - pip-audit","Secretos - Gitleaks"]'
+
+  release:
+    name: Release - SBOM y procedencia
+    needs: comprobar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      COMMIT: ${{ needs.comprobar.outputs.commit }}
+    steps:
+      - name: Descargar el código de la etiqueta
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.comprobar.outputs.commit }}
+          persist-credentials: false
+      - name: Generar el SBOM antes de empaquetar
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: reportaudit-sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Empaquetar el código de la versión
+        run: |
+          mkdir -p dist
+          mv reportaudit-sbom.cdx.json dist/
+          git archive --format=tar.gz --prefix="reportaudit-${VERSION#v}/" -o "dist/reportaudit-${VERSION#v}.tar.gz" HEAD
+      - name: Calcular las huellas SHA-256
+        working-directory: dist
+        run: sha256sum reportaudit-*.tar.gz reportaudit-sbom.cdx.json > SHA256SUMS
+      - name: Atestar la procedencia SLSA
+        id: procedencia
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/reportaudit-*.tar.gz
+      - name: Atestar el SBOM del paquete
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/reportaudit-*.tar.gz
+          sbom-path: dist/reportaudit-sbom.cdx.json
+      - name: Conservar las dos firmas
+        env:
+          PROV_BUNDLE: ${{ steps.procedencia.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          cp "$PROV_BUNDLE" dist/reportaudit-provenance.sigstore.json
+          cp "$SBOM_BUNDLE" dist/reportaudit-sbom.sigstore.json
+      - name: Crear la versión con sus cinco adjuntos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
+          if gh release view "$VERSION" --json isDraft >/dev/null 2>&1; then
+            draft=$(gh release view "$VERSION" --json isDraft,targetCommitish)
+            jq -e --arg commit "$COMMIT" '.isDraft and .targetCommitish == $commit' <<< "$draft"
+          else
+            gh release create "$VERSION" --draft --verify-tag --target "$COMMIT" --title "ReportAudit $VERSION" \
+              --notes "CycloneDX SBOM, SHA-256 checksums and signed attestations. See SECURITY.md for verification."
+          fi
+          gh release upload "$VERSION" dist/* --clobber
+          expected=$(cd dist && printf '%s\n' * | sort)
+          uploaded=$(gh release view "$VERSION" --json assets --jq '.assets[].name' | sort)
+          [[ "$uploaded" == "$expected" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
+          gh release edit "$VERSION" --draft=false

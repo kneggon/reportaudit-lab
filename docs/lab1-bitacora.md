@@ -20,7 +20,16 @@ Se conservan los informes de [Grype antes](evidencias/grype-antes.txt), [Grype d
 
 Los inventarios de [antes](evidencias/sbom.cyclonedx.json) y [después](evidencias/sbom-despues.cyclonedx.json) se generaron con Syft 1.52.0 en formato CycloneDX 1.7. Esta edición pública sustituye las rutas absolutas del equipo de ensayo por rutas relativas y aumenta la revisión del documento a 2. Conserva los componentes y sus hashes. El SBOM que acompañe a una versión publicada deberá generarse de nuevo sobre el código de su etiqueta.
 
-El ensayo identificó dos credenciales docentes en el historial y ocultó sus valores en el informe. La lista de excepciones del ensayo está ligada a sus commits y carece de validez para este historial. La incidencia permanece abierta hasta que exista evidencia propia. [Seguimiento en GitHub](https://github.com/kneggon/reportaudit-lab/issues/8)
+El ensayo identificó dos credenciales docentes en su historial y ocultó sus valores en el informe. Las excepciones de aquel ensayo estaban ligadas a sus propios commits. El escaneo de Gitleaks 8.30.1 sobre el primer commit público corregido devolvió cero hallazgos. El PR #21 contiene el informe correspondiente. [PR de Gitleaks](https://github.com/kneggon/reportaudit-lab/pull/21) · [Seguimiento en GitHub](https://github.com/kneggon/reportaudit-lab/issues/8)
+
+## Controles de GitHub Actions del 19 de diciembre de 2026
+
+| Prueba | SCA · pip-audit | Secretos · Gitleaks | Evidencia |
+|---|---|---|---|
+| PR #22 con las versiones corregidas, incluido Werkzeug 3.1.9 | Pasó | Pasó | [Ejecución de control](https://github.com/kneggon/reportaudit-lab/actions/runs/50554485223) |
+| Borrador #27 con un manifiesto de auditoría que contiene Werkzeug 3.0.1 | Falló con código 1 | Pasó | [Ejecución del borrador](https://github.com/kneggon/reportaudit-lab/actions/runs/50554655079) · [Captura de ambos controles](evidencias/ci-sca-pr27.jpg) |
+
+A las 23:37 UTC, pip-audit devolvió 13 filas con ocho identificadores de aviso distintos para Werkzeug 3.0.1. Una fila situó la corrección de PYSEC-2026-4312 en la versión 3.1.9. La prueba consultó el manifiesto con `--no-deps --disable-pip`. El fichero de dependencias de la aplicación conservó la versión 3.1.9. El borrador se cerró sin fusionar. [Registro de pip-audit](https://github.com/kneggon/reportaudit-lab/actions/runs/50554655079/job/155991234570) · [PR #27 cerrado](https://github.com/kneggon/reportaudit-lab/pull/27)
 
 ## Comprobación independiente en Windows
 
@@ -55,6 +64,6 @@ El 19 de diciembre se comprobaron las ocho versiones fijadas en el entorno de Py
 14. **Divulgación.** El repositorio dispone de un canal privado. El simulacro necesita la participación del compañero y evidencia de recepción y triaje. La [política](../SECURITY.md) fija los plazos.
 15. **Firma.** El checksum permite detectar cambios de bytes. Una atestación verificada vincula el artefacto con la identidad del flujo que lo produjo. Las dos comprobaciones corresponden al archivo publicado.
 16. **Scorecard.** La antigüedad y la actividad de un proyecto docente influyen en las medidas de mantenimiento. La interpretación queda pendiente del resultado real del repositorio.
-17. **Contraste con la planificación.** El ensayo aporta inventarios, informes SCA y una declaración VEX acotada. Para acreditar la entrega aún se necesitan los enlaces a la CI, las revisiones, las pruebas de los controles y la versión firmada del repositorio propio.
+17. **Contraste con la planificación.** El ensayo aporta inventarios, informes SCA y una declaración VEX acotada. Los controles de los PR #22 y #27 acreditan la aceptación del manifiesto corregido y el rechazo del manifiesto de prueba. Faltan las revisiones del compañero, la integración y la versión firmada del repositorio propio.
 
 El [hito del laboratorio](https://github.com/kneggon/reportaudit-lab/milestone/1) permite seguir las 13 incidencias. El [expediente de evidencias](cra/expediente-evidencias.md) distingue entre las mediciones del ensayo y la prueba que debe producir la publicación.

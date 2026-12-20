@@ -10,6 +10,7 @@ y queda escuchando en http://127.0.0.1:8080
 """
 
 import secrets
+import subprocess
 from pathlib import Path
 
 from flask import Flask, jsonify, request
@@ -71,6 +72,10 @@ def convertir():
         salida = informes.convertir_a_pdf(archivo)
     except ValueError:
         return jsonify(error="Nombre de archivo no válido"), 400
+    except FileNotFoundError:
+        return jsonify(error="Informe HTML no disponible"), 404
+    except (OSError, subprocess.SubprocessError):
+        return jsonify(error="No se pudo completar la conversión"), 502
     return jsonify(archivo_pdf=salida)
 
 

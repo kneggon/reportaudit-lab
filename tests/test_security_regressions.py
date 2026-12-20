@@ -5,7 +5,7 @@ import io
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import chdir, closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -98,13 +98,35 @@ class ReportAuditTests(unittest.TestCase):
             with self.subTest(dato=dato_privado):
                 self.assertNotIn(dato_privado, registro)
 
-    def test_conversion_invoca_el_programa_con_argumentos_separados(self):
-        with patch.object(informes.subprocess, "run") as ejecutar:
-            salida = informes.convertir_a_pdf("resumen.html")
-        self.assertEqual(salida, "resumen.html.pdf")
-        ejecutar.assert_called_once()
-        self.assertEqual(ejecutar.call_args.args, (["wkhtmltopdf", "resumen.html", salida],))
-        self.assertFalse(ejecutar.call_args.kwargs.get("shell", False))
+    @patch.object(informes.shutil, "which", return_value="wkhtmltopdf")
+    def test_conversion_usa_flujos_y_argumentos_fijos(self, _programa):
+        def simular_conversion(argumentos, *, stdin, stdout, check, timeout):
+            self.assertEqual(argumentos, ["wkhtmltopdf", "-", "-"])
+            self.assertEqual(stdin.read(), b"<p>Ejemplo</p>")
+            self.assertTrue(check)
+            self.assertGreater(timeout, 0)
+            stdout.write(b"%PDF-1.4\nprueba")
+
+        with tempfile.TemporaryDirectory() as carpeta, chdir(carpeta):
+            Path("resumen.html").write_bytes(b"<p>Ejemplo</p>")
+            with patch.object(informes.subprocess, "run", side_effect=simular_conversion):
+                salida = informes.convertir_a_pdf("resumen.html")
+            self.assertEqual(salida, "resumen.html.pdf")
+            self.assertEqual(Path(salida).read_bytes(), b"%PDF-1.4\nprueba")
+
+    @patch.object(informes.shutil, "which", return_value="wkhtmltopdf")
+    def test_conversion_fallida_conserva_el_informe_anterior(self, _programa):
+        cliente = app.test_client()
+        ruta = "/convertir?archivo=resumen.html"
+        cabecera = {"X-CSRFToken": cliente.get(ruta).json["csrf_token"]}
+        with tempfile.TemporaryDirectory() as carpeta, chdir(carpeta):
+            self.assertEqual(cliente.post(ruta, headers=cabecera).status_code, 404)
+            Path("resumen.html").write_text("Ejemplo", encoding="utf-8")
+            previo = Path("resumen.html.pdf")
+            previo.write_bytes(b"anterior")
+            with patch.object(informes.subprocess, "run"):
+                self.assertEqual(cliente.post(ruta, headers=cabecera).status_code, 502)
+            self.assertEqual(previo.read_bytes(), b"anterior")
 
     def test_nombre_con_espacios_no_inicia_conversion(self):
         with patch.object(informes.subprocess, "run") as ejecutar:
@@ -114,7 +136,7 @@ class ReportAuditTests(unittest.TestCase):
 
     def test_sin_conversor_se_informa_de_la_simulacion(self):
         registro = io.StringIO()
-        with patch.object(informes.subprocess, "run", side_effect=FileNotFoundError), redirect_stdout(registro):
+        with patch.object(informes.shutil, "which", return_value=None), redirect_stdout(registro):
             salida = informes.convertir_a_pdf("resumen.html")
         self.assertEqual(salida, "resumen.html.pdf")
         self.assertIn("no se generó el PDF", registro.getvalue())

@@ -2,10 +2,13 @@
 
 import hashlib
 import os
+import shutil
 import sqlite3
 import string
 import subprocess
+import tempfile
 from contextlib import closing
+from pathlib import Path
 
 import yaml
 
@@ -43,13 +46,28 @@ def convertir_a_pdf(nombre_archivo):
     if not nombre_html_valido(nombre_archivo):
         raise ValueError("Nombre de archivo no válido")
 
-    salida = nombre_archivo + ".pdf"
-    try:
-        subprocess.run(["wkhtmltopdf", nombre_archivo, salida], check=False)
-    except FileNotFoundError:
+    conversor = shutil.which("wkhtmltopdf")
+    if conversor is None:
         # El ejercicio prueba la validación del nombre sin exigir el conversor.
         print("Aviso: wkhtmltopdf no está instalado; no se generó el PDF.")
-    return salida
+        return nombre_archivo + ".pdf"
+
+    carpeta = Path.cwd()
+    entrada = next((f for f in carpeta.iterdir() if f.name == nombre_archivo), None)
+    if entrada is None or entrada.is_symlink() or not entrada.is_file():
+        raise FileNotFoundError("Informe HTML no disponible")
+
+    salida = entrada.with_suffix(".html.pdf")
+    # El conversor recibe flujos, sin incorporar datos de la petición a sus argumentos.
+    with tempfile.TemporaryDirectory(dir=carpeta) as temporal:
+        pdf = Path(temporal) / "informe.pdf"
+        with entrada.open("rb") as origen, pdf.open("w+b") as destino:
+            subprocess.run([conversor, "-", "-"], stdin=origen, stdout=destino, check=True, timeout=60)
+            destino.seek(0)
+            if destino.read(5) != b"%PDF-":
+                raise OSError("El conversor no produjo un PDF")
+        pdf.replace(salida)
+    return salida.name
 
 
 def hash_password_legacy(password):

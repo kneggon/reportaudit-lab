@@ -31,6 +31,12 @@ El ensayo identificó dos credenciales docentes en su historial y ocultó sus va
 
 A las 23:37 UTC, pip-audit devolvió 13 filas con ocho identificadores de aviso distintos para Werkzeug 3.0.1. Una fila situó la corrección de PYSEC-2026-4312 en la versión 3.1.9. La prueba consultó el manifiesto con `--no-deps --disable-pip`. El fichero de dependencias de la aplicación conservó la versión 3.1.9. El borrador se cerró sin fusionar. [Registro de pip-audit](https://github.com/kneggon/reportaudit-lab/actions/runs/50554655079/job/155991234570) · [PR #27 cerrado](https://github.com/kneggon/reportaudit-lab/pull/27)
 
+## Análisis del proyecto propio
+
+El primer intento de CI pasó CodeQL y falló al autenticar el escáner de SonarQube. Se importó el proyecto público de ReportAudit y se configuró la autenticación OIDC de GitHub Actions con tokens de 30 minutos limitados al proyecto. En el siguiente análisis, ambos trabajos pasaron y SonarQube aprobó el Quality Gate del PR #15. El primer análisis de la rama principal dejó un aviso de revisión de la protección CSRF. El Quality Gate del PR corresponde a sus cambios y la revisión del aviso sigue pendiente. [Primer intento](https://github.com/kneggon/reportaudit-lab/actions/runs/50554318313) · [CI con OIDC](https://github.com/kneggon/reportaudit-lab/actions/runs/50561369502) · [Proyecto en SonarQube](https://sonarcloud.io/dashboard?id=kneggon_reportaudit-lab)
+
+Se validó la configuración del hook del PR #16 y se pasó Semgrep 1.172.0 sobre los tres ficheros versionados de `app`. Los perfiles `p/python` y `p/secrets` ejecutaron 188 reglas y devolvieron cero hallazgos. En Windows, la enumeración de `--all-files` dio error; se indicaron al mismo hook las tres rutas obtenidas con `git ls-files app`. [PR del hook](https://github.com/kneggon/reportaudit-lab/pull/16)
+
 ## Comprobación independiente en Windows
 
 El 19 de diciembre se comprobaron las ocho versiones fijadas en el entorno de Python. La consulta de las ocho versiones en PyPI devolvió cero avisos activos en esa fecha. El cliente de pruebas de Flask y una base SQLite temporal permitieron comprobar la aplicación sin exponerla a la red.

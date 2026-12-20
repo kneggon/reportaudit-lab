@@ -14,8 +14,31 @@ permissions:
   contents: read
 
 jobs:
+  pruebas:
+    name: Pruebas de regresión y cobertura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Ejecutar las pruebas con las dependencias verificadas
+        run: |
+          python -m pip install --require-hashes -r requirements.txt -r .github/requirements-coverage.txt
+          python -m coverage run -m unittest discover -s tests -v
+          python -m coverage xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-python
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
   sonarqube-cloud:
     name: SAST - SonarQube Cloud
+    needs: pruebas
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,6 +48,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recuperar la cobertura de este mismo flujo
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cobertura-python
 
       - name: Autenticar el proyecto en SonarQube Cloud con OIDC
         id: auth
@@ -38,6 +67,7 @@ jobs:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.python.coverage.reportPaths=coverage.xml
 
   codeql:
     name: SAST - CodeQL

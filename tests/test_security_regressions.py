@@ -14,6 +14,15 @@ from app.servicio import app
 
 
 class ReportAuditTests(unittest.TestCase):
+    def test_catalogo_y_consulta_http(self):
+        cliente = app.test_client()
+        self.assertEqual(cliente.get("/").status_code, 200)
+        with patch.object(informes, "buscar_reportes_cliente", return_value=[(1, "Rivera", 30.0)]):
+            respuesta = cliente.get("/reportes?cliente=Rivera")
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json["total_registros"], 1)
+        self.assertEqual(respuesta.json["reportes"][0]["cliente"], "Rivera")
+
     def test_preparar_conversion_no_escribe_en_disco(self):
         cliente = app.test_client()
         with patch.object(informes, "convertir_a_pdf") as convertir:
@@ -37,6 +46,14 @@ class ReportAuditTests(unittest.TestCase):
             self.assertEqual(respuesta.status_code, 200)
             self.assertEqual(respuesta.json["archivo_pdf"], "resumen.html.pdf")
             convertir.assert_called_once_with("resumen.html")
+
+    def test_conversion_revalida_el_nombre_al_recibir_el_post(self):
+        cliente = app.test_client()
+        token = cliente.get("/convertir?archivo=resumen.html").json["csrf_token"]
+        with patch.object(informes.subprocess, "run") as ejecutar:
+            respuesta = cliente.post("/convertir?archivo=con%20espacios.html", headers={"X-CSRFToken": token})
+        self.assertEqual(respuesta.status_code, 400)
+        ejecutar.assert_not_called()
 
     def test_busqueda_por_cliente_con_apostrofo(self):
         with tempfile.TemporaryDirectory() as carpeta:
@@ -86,6 +103,13 @@ class ReportAuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 informes.convertir_a_pdf("resumen anual.html")
         ejecutar.assert_not_called()
+
+    def test_sin_conversor_se_informa_de_la_simulacion(self):
+        registro = io.StringIO()
+        with patch.object(informes.subprocess, "run", side_effect=FileNotFoundError), redirect_stdout(registro):
+            salida = informes.convertir_a_pdf("resumen.html")
+        self.assertEqual(salida, "resumen.html.pdf")
+        self.assertIn("no se generó el PDF", registro.getvalue())
 
     def test_registro_de_password_es_verificable_con_la_sal_guardada(self):
         ejemplo = "contraseña ficticia"

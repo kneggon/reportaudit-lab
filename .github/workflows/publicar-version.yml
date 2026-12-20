@@ -44,7 +44,7 @@ jobs:
           commit=$(git rev-parse HEAD)
           api="repos/$GITHUB_REPOSITORY"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$(gh api "$api/commits/tags/$VERSION" --jq .sha)" == "$commit" ]]
+            [[ "$(gh api "$api/commits/refs/tags/$VERSION" --jq .sha)" == "$commit" ]]
           elif git show-ref --verify --quiet "refs/tags/$VERSION" && [[ "$(git rev-parse "refs/tags/$VERSION^{commit}")" != "$commit" ]]; then
             echo "$VERSION ya está reservada en otro commit."
             exit 0
@@ -135,7 +135,7 @@ jobs:
           if ! jq -e 'any(.ref == "refs/tags/v1.0.0")' <<< "$refs"; then
             gh api --method POST "$api/git/refs" -f ref=refs/tags/v1.0.0 -f sha="$COMMIT" >/dev/null
           fi
-          [[ "$(gh api "$api/commits/tags/v1.0.0" --jq .sha)" == "$COMMIT" ]]
+          [[ "$(gh api "$api/commits/refs/tags/v1.0.0" --jq .sha)" == "$COMMIT" ]]
           gh workflow run publicar-version.yml --repo "$GITHUB_REPOSITORY" --ref v1.0.0
 
   release:
@@ -207,7 +207,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
           if gh release view "$VERSION" --json isDraft >/dev/null 2>&1; then
             draft=$(gh release view "$VERSION" --json isDraft,targetCommitish)
             jq -e --arg commit "$COMMIT" '.isDraft and .targetCommitish == $commit' <<< "$draft"
@@ -219,5 +219,5 @@ jobs:
           expected=$(cd dist && printf '%s\n' * | sort)
           uploaded=$(gh release view "$VERSION" --json assets --jq '.assets[].name' | sort)
           [[ "$uploaded" == "$expected" ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$VERSION" --jq .sha)" == "$COMMIT" ]]
           gh release edit "$VERSION" --draft=false

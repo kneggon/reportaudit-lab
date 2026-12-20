@@ -22,6 +22,25 @@ Los inventarios de [antes](evidencias/sbom.cyclonedx.json) y [después](evidenci
 
 El ensayo identificó dos credenciales docentes en su historial y ocultó sus valores en el informe. Las excepciones de aquel ensayo estaban ligadas a sus propios commits. El escaneo de Gitleaks 8.30.1 sobre el primer commit público corregido devolvió cero hallazgos. El PR #21 contiene el informe correspondiente. [PR de Gitleaks](https://github.com/kneggon/reportaudit-lab/pull/21) · [Seguimiento en GitHub](https://github.com/kneggon/reportaudit-lab/issues/8)
 
+## Matriz de detección de los seis hallazgos
+
+El ensayo del 16 de diciembre permite comparar la revisión manual, las reglas de Semgrep y el examen del historial con Gitleaks. Para los demás motores se indica qué se llegó a medir sobre el original.
+
+| ID | Hallazgo en el código docente | Manual | IDE local | IDE conectado | SonarQube Cloud | CodeQL | Semgrep | Trivy | Gitleaks |
+|---|---|---|---|---|---|---|---|---|---|
+| H1 | Consulta por cliente, líneas 41 y 42 | Sí | SM | SM | SM | SM | Sin alerta | NA | NA |
+| H2 | Conversión mediante intérprete de comandos, líneas 50 y 51 | Sí | SM | SM | SM | SM | Sin alerta | NA | NA |
+| H3 | Carga de YAML, línea 33 | Sí | SM | SM | SM | SM | 1 alerta | NA | NA |
+| H4 | Hash de contraseña, línea 57 | Sí | SM | SM | SM | SM | 2 alertas | NA | NA |
+| H5 | Clave de notificaciones, línea 21 | Sí | SM | SM | SM | SM | Sin alerta | SM | Sí |
+| H6 | Contraseña SMTP, línea 22 | Sí | SM | SM | SM | SM | Sin alerta | SM | Sí |
+
+**SM** indica que falta una medición comparable del código original. **NA** indica que el hallazgo queda fuera del alcance del control aplicado. La columna de secretos de Trivy figura como «-» en el [informe inicial](evidencias/trivy-antes.txt). Ese signo significa que el control no se ejecutó. No permite concluir que el código careciera de secretos.
+
+Semgrep señaló H3 con `avoid-pyyaml-load` y H4 con `insecure-hash-algorithm-md5` y `md5-used-as-password`. Las tres alertas corresponden a dos hallazgos distintos. La regla específica de Gitleaks identificó las dos credenciales en el historial del ensayo. La inspección manual también relacionó las entradas HTTP con los usos que Semgrep no señaló.
+
+El código publicado ya incorporaba las primeras correcciones. Los resultados remotos de SonarQube y CodeQL corresponden a esa base y a sus PR. El aviso de CodeQL sobre la expresión regular del nombre de archivo y el de SonarQube sobre CSRF se siguen por separado en el [PR #18](https://github.com/kneggon/reportaudit-lab/pull/18).
+
 ## Controles de GitHub Actions del 19 de diciembre de 2026
 
 | Prueba | SCA · pip-audit | Secretos · Gitleaks | Evidencia |
@@ -56,10 +75,41 @@ El 19 de diciembre se comprobaron las ocho versiones fijadas en el entorno de Py
 | Registro de notificaciones | Se omitieron el destinatario y el contenido del mensaje de prueba. |
 | Formato de contraseña | Se obtuvieron dos campos para la sal y el derivado. |
 
+## Seguimiento de los apartados O a T
+
+| Apartado | Resultado del 20 de diciembre de 2026 | Cómo comprobarlo |
+|---|---|---|
+| O. Secretos | Gitleaks examinó 32 commits sin hallazgos en la integración local del 20 de diciembre, antes del ajuste documental. La cifra corresponde al historial corregido y a sus ramas de trabajo. | [Configuración e informe del PR #21](https://github.com/kneggon/reportaudit-lab/pull/21). |
+| P. Controles de CI | La rama protegida exige CodeQL, SonarQube Cloud, pip-audit y Gitleaks. La prueba negativa se cerró sin fusionar. | [Protección de main](https://api.github.com/repos/kneggon/reportaudit-lab/branches/main) y [trabajo de SCA rechazado](https://github.com/kneggon/reportaudit-lab/actions/runs/50554655079/job/155991234570). |
+| Q. Divulgación | Se completaron la recepción y el triaje en ambos sentidos. Los borradores y sus capturas se reservan al evaluador. | [Política propuesta](https://github.com/kneggon/reportaudit-lab/blob/22246d96cdbd844072dff6c2d020afbad8294b96/SECURITY.md) y [seguimiento del ejercicio](https://github.com/kneggon/reportaudit-lab/issues/10). |
+| R. Distribución | Se verificó la configuración del flujo. La comprobación de la entrega exige la etiqueta, sus cinco adjuntos y el rechazo de una copia alterada por discrepancia de huella. | [Flujo de publicación](https://github.com/kneggon/reportaudit-lab/pull/24) y [seguimiento de la versión](https://github.com/kneggon/reportaudit-lab/issues/11). |
+| S. Madurez | OpenSSF Scorecard CLI 5.7.0 midió 2,7/10 sobre la base inicial y 5,6/10 tras el #15. La segunda medición precede a la publicación. | [Commit inicial](https://github.com/kneggon/reportaudit-lab/commit/c51bfeda1a6e701f02ddf20d304c4e4181011ce0) y [commit integrado](https://github.com/kneggon/reportaudit-lab/commit/020690d334a2b0cd0e6e3f9268aa5329e158dd88). |
+| T. Trazabilidad | Se relacionaron los doce apartados con las pruebas, el alcance de cada una y su forma de verificación. | [Expediente del PR #26](https://github.com/kneggon/reportaudit-lab/pull/26). |
+
+La aplicación del [PR #18](https://github.com/kneggon/reportaudit-lab/pull/18) conserva las ocho distribuciones iniciales y añade Flask-WTF y WTForms. La integración pasó trece pruebas con un 96 % de cobertura global de líneas y ramas. En otra comprobación, wkhtmltopdf 0.12.6 produjo una página con el texto de control. El POST sin token y el de otra sesión devolvieron 400. La petición con la cookie y el token de la misma sesión devolvió 200.
+
+### Lectura de la medición provisional de Scorecard
+
+| Control | Puntos sobre 10 | Interpretación en 020690d |
+|---|---:|---|
+| Branch-Protection | 4 | La rama exige una revisión y cuatro controles. Conviene revisar las recomendaciones concretas antes de cambiar la regla. |
+| Code-Review | 5 | La importación inicial y el primer cambio revisado quedaron en el historial. |
+| Dependency-Update-Tool | 0 | La configuración de Dependabot se propuso en el [PR #17](https://github.com/kneggon/reportaudit-lab/pull/17). |
+| Security-Policy | 0 | La política se propuso en el [PR #23](https://github.com/kneggon/reportaudit-lab/pull/23). |
+| Maintained | 0 | La ventana de actividad de 90 días supera la antigüedad del proyecto. |
+
+Packaging y Signed-Releases aparecieron sin datos. El valor técnico −1 representa una comprobación sin puntuación. La medición final debe identificar el commit y la fecha usados tras la publicación.
+
+### Inventario de la integración previa a la publicación
+
+El 20 de diciembre se comparó el [manifiesto de diez distribuciones](https://github.com/kneggon/reportaudit-lab/blob/1ed145fa13105864aa4e54b20e7c9f2bbca52505/requirements.txt) con dos mediciones. Trivy 0.77.0 identificó las diez versiones y devolvió cero avisos de dependencias. Se utilizó el modo de análisis de vulnerabilidades de paquetes.
+
+Syft 1.58.0 generó un inventario CycloneDX 1.7 sobre el árbol integrado antes de estas correcciones documentales. Contenía 35 componentes. Se encontraron las diez distribuciones del servicio, la herramienta de pruebas coverage 7.18.0, dieciocho referencias a acciones de GitHub y seis archivos. Grype 0.124.0 contrastó ese inventario con la base del 20 de diciembre y devolvió cero coincidencias. La versión distribuida requiere un inventario propio y una comprobación de sus atestaciones.
+
 ## Respuestas de comprobación
 
 1. **Entorno.** El ensayo guardado se ejecutó en Linux. Las ocho comprobaciones independientes se ejecutaron en Windows con Python y SQLite. La ejecución de GitHub Actions corresponde al historial remoto.
-2. **Dependencias.** Flask y PyYAML se declaran de forma directa. El fichero de versiones también fija dependencias transitivas como Werkzeug y Jinja2.
+2. **Dependencias.** El manifiesto de entrada de la base tenía Flask y PyYAML. La integración añade Flask-WTF para la protección CSRF. Las versiones fijadas incluyen también las dependencias transitivas.
 3. **Datos externos.** El nombre del cliente entra por HTTP y termina en una consulta a SQLite. La función pasa el dato por separado al controlador de la base.
 4. **Apóstrofo.** Un nombre legítimo con apóstrofo devolvió el registro esperado. Esta prueba cubre la conservación de datos y el comportamiento de la consulta.
 5. **Control previo al commit.** Semgrep puede interrumpir un commit local antes de que llegue a GitHub. La ejecución en CI aporta otra comprobación disponible para el revisor.
@@ -71,9 +121,9 @@ El 19 de diciembre se comprobaron las ocho versiones fijadas en el entorno de Py
 11. **Historial.** El análisis de un árbol examina la copia actual. El análisis del historial alcanza versiones anteriores. Una excepción histórica debe señalar el hallazgo concreto del repositorio examinado.
 12. **Activación de controles.** Antes de convertir un análisis en obligatorio se comprueba que existe, se ejecuta en el evento esperado y permite fusionar una corrección válida.
 13. **Alerta y bloqueo.** Una alerta de Dependabot inicia la investigación. Para bloquear la fusión hay que exigir una comprobación en la protección de rama.
-14. **Divulgación.** El repositorio dispone de un canal privado. El simulacro necesita la participación del compañero y evidencia de recepción y triaje. La [política](../SECURITY.md) fija los plazos.
+14. **Divulgación.** En el simulacro se aceptaron los informes como borradores en ambos proyectos y se acusó recibo por el canal privado. La [política propuesta](https://github.com/kneggon/reportaudit-lab/blob/22246d96cdbd844072dff6c2d020afbad8294b96/SECURITY.md) prevé un acuse en tres días laborables y una evaluación inicial en diez.
 15. **Firma.** El checksum permite detectar cambios de bytes. Una atestación verificada vincula el artefacto con la identidad del flujo que lo produjo. Las dos comprobaciones corresponden al archivo publicado.
-16. **Scorecard.** La antigüedad y la actividad de un proyecto docente influyen en las medidas de mantenimiento. La interpretación queda pendiente del resultado real del repositorio.
-17. **Contraste con la planificación.** El ensayo aporta inventarios, informes SCA y una declaración VEX acotada. Los controles de los PR #22 y #27 acreditan la aceptación del manifiesto corregido y el rechazo del manifiesto de prueba. Faltan las revisiones del compañero, la integración y la versión firmada del repositorio propio.
+16. **Scorecard.** La puntuación provisional pasó de 2,7 a 5,6 sobre 10 tras integrar el #15. La CI ya era visible y el proyecto tenía menos de 90 días. La medición posterior a la versión permitirá contrastar la política, la gestión de dependencias y las firmas.
+17. **Contraste con la planificación.** Los PR #22 y #27 permiten comparar un manifiesto aceptado y otro rechazado. La verificación de la integración local cubre las diez versiones fijadas. Para cerrar la práctica hay que contrastar el commit publicado, sus atestaciones y las revisiones vigentes con las evidencias del expediente.
 
-El [hito del laboratorio](https://github.com/kneggon/reportaudit-lab/milestone/1) permite seguir las 13 incidencias. El [expediente de evidencias](cra/expediente-evidencias.md) distingue entre las mediciones del ensayo y la prueba que debe producir la publicación.
+El [hito del laboratorio](https://github.com/kneggon/reportaudit-lab/milestone/1) permite seguir las 13 incidencias. El [expediente de evidencias del PR #26](https://github.com/kneggon/reportaudit-lab/pull/26) distingue entre las mediciones del ensayo y la prueba que debe producir la publicación.

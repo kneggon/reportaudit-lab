@@ -10,9 +10,34 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import reporte_auditoria as informes
+from app.servicio import app
 
 
 class ReportAuditTests(unittest.TestCase):
+    def test_preparar_conversion_no_escribe_en_disco(self):
+        cliente = app.test_client()
+        with patch.object(informes, "convertir_a_pdf") as convertir:
+            respuesta = cliente.get("/convertir?archivo=resumen.html")
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta.json["archivo_pdf"], "resumen.html.pdf")
+            self.assertTrue(respuesta.cache_control.no_store)
+            self.assertEqual(cliente.get("/convertir?archivo=con%20espacios.html").status_code, 400)
+            convertir.assert_not_called()
+
+    def test_conversion_exige_token_de_la_misma_sesion(self):
+        ruta = "/convertir?archivo=resumen.html"
+        cliente = app.test_client()
+        token = cliente.get(ruta).json["csrf_token"]
+        cabecera = {"X-CSRFToken": token}
+        with patch.object(informes, "convertir_a_pdf", return_value="resumen.html.pdf") as convertir:
+            self.assertEqual(cliente.post(ruta).status_code, 400)
+            self.assertEqual(app.test_client().post(ruta, headers=cabecera).status_code, 400)
+            convertir.assert_not_called()
+            respuesta = cliente.post(ruta, headers=cabecera)
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta.json["archivo_pdf"], "resumen.html.pdf")
+            convertir.assert_called_once_with("resumen.html")
+
     def test_busqueda_por_cliente_con_apostrofo(self):
         with tempfile.TemporaryDirectory() as carpeta:
             base = Path(carpeta) / "reportes.db"

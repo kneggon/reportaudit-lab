@@ -56,7 +56,7 @@ def reportes():
 def preparar_conversion():
     """Valida el nombre y entrega el token de sesión sin escribir en disco."""
     archivo = request.args.get("archivo", "")
-    if not informes.NOMBRE_HTML_VALIDO.fullmatch(archivo):
+    if not informes.nombre_html_valido(archivo):
         return jsonify(error="Nombre de archivo no válido"), 400
     respuesta = jsonify(archivo_pdf=archivo + ".pdf", csrf_token=generate_csrf())
     respuesta.cache_control.no_store = True

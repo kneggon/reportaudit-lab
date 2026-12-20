@@ -2,8 +2,8 @@
 
 import hashlib
 import os
-import re
 import sqlite3
+import string
 import subprocess
 from contextlib import closing
 
@@ -12,7 +12,7 @@ import yaml
 NOTIFICATION_API_KEY = os.environ.get("REPORTAUDIT_NOTIFICATION_API_KEY", "")
 SMTP_PASSWORD = os.environ.get("REPORTAUDIT_SMTP_PASSWORD", "")
 RUTA_DB = os.path.join(os.path.dirname(__file__), "..", "reportes.db")
-NOMBRE_HTML_VALIDO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.html")
+CARACTERES_HTML = frozenset(string.ascii_letters + string.digits + "_.-")
 
 
 def cargar_configuracion(ruta_config):
@@ -28,9 +28,19 @@ def buscar_reportes_cliente(nombre_cliente, ruta_db=RUTA_DB):
         return conexion.execute(consulta, (nombre_cliente,)).fetchall()
 
 
+def nombre_html_valido(nombre_archivo):
+    """Reserva espacio para el sufijo .pdf dentro del límite de 255 bytes."""
+    return (
+        6 <= len(nombre_archivo) <= 251
+        and nombre_archivo.endswith(".html")
+        and nombre_archivo[0] not in ".-"
+        and CARACTERES_HTML.issuperset(nombre_archivo)
+    )
+
+
 def convertir_a_pdf(nombre_archivo):
     """Solo se admiten nombres de HTML locales, sin rutas ni opciones."""
-    if not NOMBRE_HTML_VALIDO.fullmatch(nombre_archivo):
+    if not nombre_html_valido(nombre_archivo):
         raise ValueError("Nombre de archivo no válido")
 
     salida = nombre_archivo + ".pdf"

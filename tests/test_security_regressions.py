@@ -14,6 +14,14 @@ from app.servicio import app
 
 
 class ReportAuditTests(unittest.TestCase):
+    def test_nombre_html_respeta_el_limite_del_archivo_de_salida(self):
+        for nombre in ("a.html", "_informe.1-2.html", "a" * 246 + ".html"):
+            with self.subTest(nombre=nombre):
+                self.assertTrue(informes.nombre_html_valido(nombre))
+        for nombre in ("", "sin-extension", ".oculto.html", "-informe.html", "a" * 247 + ".html"):
+            with self.subTest(nombre=nombre):
+                self.assertFalse(informes.nombre_html_valido(nombre))
+
     def test_catalogo_y_consulta_http(self):
         cliente = app.test_client()
         self.assertEqual(cliente.get("/").status_code, 200)

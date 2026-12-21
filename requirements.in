@@ -1,5 +1,6 @@
 # Dependencias DIRECTAS de ReportAudit: lo que el equipo decidió usar.
-# No se instala desde este archivo: a partir de él se genera el lockfile
-# requirements.txt con pip-compile (pip-tools).
+# Regenerar requirements.txt con Python 3.12 y pip-tools 7.7.0:
+# python -m piptools compile --generate-hashes --no-emit-index-url --no-emit-trusted-host --output-file=requirements.txt requirements.in
+# Instalar desde el lockfile: python -m pip install --require-hashes -r requirements.txt
 flask==3.1.3
 pyyaml==6.0.3

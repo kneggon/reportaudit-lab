@@ -22,7 +22,11 @@ python app/servicio.py
 
 En Windows, crea el entorno con `py -3.12 -m venv .venv` y actívalo en PowerShell con `.\.venv\Scripts\Activate.ps1`. El inicializador recrea la base SQLite de ejemplo. El servicio escucha en `http://127.0.0.1:8080`. La ruta `/reportes?cliente=acme_corp` devuelve dos registros del juego de datos.
 
-El ejercicio admite la simulación de la conversión cuando falta `wkhtmltopdf`. En ese caso la ruta `/convertir` puede responder HTTP 200 y devolver un nombre de salida sin crear un PDF. Para acreditar una conversión real hace falta comprobar el archivo generado.
+## Conversión protegida
+
+La consulta `GET /convertir?archivo=resumen.html` valida el nombre del archivo y devuelve la ruta prevista y un `csrf_token`. La conversión se inicia con `POST` a la misma URL, conservando la cookie de sesión y enviando el token en la cabecera `X-CSRFToken`. Si se reinicia el proceso local, hay que obtener una nueva sesión.
+
+El ejercicio admite la simulación cuando falta `wkhtmltopdf`. En ese caso el POST puede responder HTTP 200 y devolver un nombre de salida sin crear un PDF. Para acreditar una conversión real hace falta comprobar el archivo generado.
 
 ## Seguimiento
 

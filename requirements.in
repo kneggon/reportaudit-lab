@@ -3,4 +3,5 @@
 # python -m piptools compile --generate-hashes --no-emit-index-url --no-emit-trusted-host --output-file=requirements.txt requirements.in
 # Instalar desde el lockfile: python -m pip install --require-hashes -r requirements.txt
 flask==3.1.3
+flask-wtf==1.3.0
 pyyaml==6.0.3

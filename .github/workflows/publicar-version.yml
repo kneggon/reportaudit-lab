@@ -133,8 +133,18 @@ jobs:
           [[ "$(gh api "$api/commits/heads/main" --jq .sha)" == "$COMMIT" ]]
           refs=$(gh api "$api/git/matching-refs/tags/v1.0.0")
           if ! jq -e 'any(.ref == "refs/tags/v1.0.0")' <<< "$refs"; then
-            gh api --method POST "$api/git/refs" -f ref=refs/tags/v1.0.0 -f sha="$COMMIT" >/dev/null
+            tag_sha=$(gh api --method POST "$api/git/tags" \
+              -f tag=v1.0.0 -f message="ReportAudit 1.0.0: first audited release" \
+              -f object="$COMMIT" -f type=commit --jq '.sha')
+            [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]
+            gh api --method POST "$api/git/refs" -f ref=refs/tags/v1.0.0 -f sha="$tag_sha" >/dev/null
           fi
+          # Una repetición solo puede reutilizar la etiqueta anotada del mismo commit.
+          tag_sha=$(gh api "$api/git/ref/tags/v1.0.0" --jq '.object | select(.type == "tag") | .sha')
+          [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$api/git/tags/$tag_sha" | jq -e --arg commit "$COMMIT" '
+            .tag == "v1.0.0" and .object.type == "commit" and .object.sha == $commit
+          ' >/dev/null
           [[ "$(gh api "$api/commits/refs/tags/v1.0.0" --jq .sha)" == "$COMMIT" ]]
           gh workflow run publicar-version.yml --repo "$GITHUB_REPOSITORY" --ref v1.0.0
 

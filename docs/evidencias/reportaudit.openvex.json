@@ -1,0 +1,22 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:uuid:0a885a9d-7801-5b11-89a1-50b50c0d1995",
+  "author": "ReportAudit",
+  "timestamp": "2026-12-19T23:27:54Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2024-34069"
+      },
+      "products": [
+        {
+          "@id": "pkg:pypi/werkzeug@3.0.1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Evaluación histórica del ensayo docente de diciembre de 2026. El servicio se inició con debug=False y el examen de la aplicación no identificó un middleware de depuración activo. La conclusión corresponde únicamente a ese modo de ejecución y a Werkzeug 3.0.1. La base corregida incorpora Werkzeug 3.1.9."
+    }
+  ]
+}
